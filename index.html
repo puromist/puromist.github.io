@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>영어 단어 카드</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --ink: #1f2328; --muted: #6b7280;
+    --line: #e5e7eb; --accent: #2563eb; --accent-soft: #eff4ff; --ok: #15803d; --no: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161719; --card: #202226; --ink: #e8e8e6; --muted: #9ca3af;
+      --line: #33363b; --accent: #7aa2ff; --accent-soft: #23293a; --ok: #4ade80; --no: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  header { max-width: 880px; margin: 0 auto 12px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); font-size: 14px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, select { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); cursor: pointer; }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .voicebar { max-width: 880px; margin: 0 auto 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+  .voicebar select { max-width: 320px; font-size: 13px; padding: 4px 8px; }
+  .grid { max-width: 880px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .word { font-size: 24px; font-weight: 650; letter-spacing: .2px; flex: 1; }
+  .ipa { color: var(--muted); font-size: 14px; min-height: 1em; }
+  .say { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .say:hover { border-color: var(--accent); }
+  .src { font-size: 11px; color: var(--muted); }
+  .meaning { font-size: 16px; }
+  .example { color: var(--muted); font-size: 14px; flex: 1; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .hidden-text { filter: blur(6px); cursor: pointer; user-select: none; }
+  .quiz-btns { display: none; gap: 8px; }
+  .quiz .quiz-btns { display: flex; }
+  .quiz-btns button { flex: 1; }
+  .card.ok { border-color: var(--ok); }
+  .card.no { border-color: var(--no); }
+  #result { max-width: 880px; margin: 16px auto 0; display: none; }
+  #result pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; white-space: pre-wrap; font-size: 13px; }
+  .warn { max-width: 880px; margin: 0 auto 12px; padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 14px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="title">영어 단어 카드</h1>
+    <div class="sub" id="subtitle"></div>
+  </div>
+  <div class="controls">
+    <button id="modeView" class="on">전체 보기</button>
+    <button id="modeQuiz">뜻 가리기 퀴즈</button>
+    <button id="playAll">🔊 모두 듣기</button>
+  </div>
+</header>
+<div class="voicebar">
+  <span>합성 음성:</span><select id="voiceSel"></select>
+  <span id="voiceHint"></span>
+  <span id="netStatus">원어민 녹음: 확인 중…</span>
+</div>
+<div class="warn" id="noVoice">이 브라우저에서 영어 음성을 찾지 못했어요. 원어민 녹음이 있는 단어만 소리가 나요.</div>
+<main class="grid" id="grid"></main>
+<section id="result">
+  <p>퀴즈 결과예요. 아래 내용을 복사해서 튜터에게 보내면 단어장 복습 기록을 갱신해요.</p>
+  <pre id="resultText"></pre>
+  <button id="copyResult">결과 복사</button>
+</section>
+
+<script>
+/* ===== 튜터가 채우는 부분: 이 세 값만 바꾼다 =====
+   word: 영어 단어·표현, meaning: 뜻, example: 영어 예문(없으면 ""), lesson: 단원(없으면 "") */
+const DECK_TITLE = "영어 단어 카드";
+const START_MODE = "view"; /* "view" = 전체 보기로 시작, "quiz" = 뜻 가리기 퀴즈로 시작 (출제·복습·시험일 때) */
+const WORDS = [
+  { word: "curious", meaning: "호기심이 많은", example: "She is curious about space.", lesson: "Lesson 5" },
+  { word: "invent", meaning: "발명하다", example: "Who invented the telephone?", lesson: "Lesson 5" },
+  { word: "solution", meaning: "해결책", example: "We found a solution to the problem.", lesson: "Lesson 5" }
+];
+/* ===== 여기까지 ===== */
+/* 아래 두 값은 english/tools/make_cards.py가 채운다 (원어민 녹음을 카드 안에 넣음). 손으로 만들 때는 비워 둔다. */
+const AUDIO = {};
+const IPA = {};
+
+/* 링크로 열기: 주소 끝 #d=<base64url(JSON)> 에 단어가 있으면 그것을 쓴다.
+   JSON 형식: {"t": 제목, "m": "quiz"|"view", "w": [[단어, 뜻, 예문, 단원], ...]} */
+let DECK = { title: DECK_TITLE, mode: START_MODE, words: WORDS };
+(function readLink() {
+  const m = location.hash.match(/^#d=([A-Za-z0-9_-]+)/);
+  if (!m) return;
+  try {
+    let b = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    b += "=".repeat((4 - b.length % 4) % 4);
+    const bin = atob(b);
+    const d = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    const words = (d.w || []).map(a => ({ word: String(a[0] || "").trim(), meaning: String(a[1] || ""), example: String(a[2] || ""), lesson: String(a[3] || "") })).filter(x => x.word);
+    if (words.length) DECK = { title: d.t || DECK_TITLE, mode: d.m === "quiz" ? "quiz" : "view", words };
+  } catch (e) {
+    document.addEventListener("DOMContentLoaded", () => { const w = document.getElementById("noVoice"); w.textContent = "링크의 단어 정보를 읽지 못했어요. 튜터에게 링크를 다시 만들어 달라고 해 주세요."; w.style.display = "block"; });
+  }
+})();
+document.title = DECK.title;
+
+/* ---------- 1) 원어민 녹음: 무료 사전 API (Wiktionary 녹음) ---------- */
+const recCache = {};
+let netState = "unknown";   // ok | blocked
+function showNet(msg) { document.getElementById("netStatus").textContent = msg; }
+async function lookup(word) {
+  const key = word.trim().toLowerCase();
+  if (key in recCache) return recCache[key];
+  if (AUDIO[key] || IPA[key]) {                  // 카드 안에 넣어 둔 녹음 (외부 접속 불필요)
+    recCache[key] = { audio: AUDIO[key] || null, ipa: IPA[key] || "" };
+    if (netState !== "ok") { netState = "ok"; showNet("원어민 녹음: 카드에 포함됨"); }
+    if (AUDIO[key]) return recCache[key];
+  }
+  let info = { audio: null, ipa: (IPA[key] || "") };
+  if (/^[a-z][a-z'-]*$/i.test(key)) {             // 한 단어일 때만 (구·문장은 합성 음성)
+    try {
+      const r = await fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(key));
+      if (netState !== "ok") { netState = "ok"; showNet("원어민 녹음: 서버 연결됨"); }
+      if (r.ok) {
+        const j = await r.json();
+        const ph = j.flatMap(e => e.phonetics || []);
+        const urls = ph.map(p => p.audio).filter(Boolean);
+        info.audio = urls.find(u => /-us\.mp3$/i.test(u)) || urls.find(u => /-(uk|au|ca)\.mp3$/i.test(u)) || urls[0] || null;
+        const withAudio = ph.find(p => p.audio === info.audio && p.text);
+        info.ipa = (withAudio && withAudio.text) || j.map(e => e.phonetic).find(Boolean) || (ph.find(p => p.text) || {}).text || "";
+      }
+    } catch (e) {
+      if (netState !== "ok") { netState = "blocked"; showNet("원어민 녹음: 서버 연결이 막힘 (" + (e && e.name || "오류") + ") → 합성 음성 사용"); }
+    }
+  }
+  recCache[key] = info;
+  return info;
+}
+
+/* ---------- 2) 합성 음성: 가장 자연스러운 영어 음성 고르기 ---------- */
+const synth = window.speechSynthesis;
+let voices = [], voice = null;
+const NOVELTY = /Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Ralph|Kathy|Deranged|Hysterical|Pipe Organ|Grandma|Grandpa|Eddy|Flo|Reed|Rocko|Sandy|Shelley/i;
+function score(v) {
+  let s = 0;
+  if (/premium|프리미엄/i.test(v.name)) s += 6;
+  if (/enhanced|고품질|향상/i.test(v.name)) s += 4;
+  if (/natural|neural|online/i.test(v.name)) s += 4;              // Edge/Windows 자연 음성
+  if (/Ava|Zoe|Evan|Nathan|Joelle|Noelle|Allison|Susan|Tom|Samantha|Aria|Jenny|Guy/i.test(v.name)) s += 1;
+  if (/Google US English|Google UK English/i.test(v.name)) s += 2;
+  if (/en[-_]US/i.test(v.lang)) s += 0.5;
+  if (v.localService === false) s += 0.5;
+  return s;
+}
+function loadVoices() {
+  if (!synth) { document.getElementById("noVoice").style.display = "block"; return; }
+  voices = synth.getVoices().filter(v => /^en([-_]|$)/i.test(v.lang) && !NOVELTY.test(v.name))
+                            .sort((a, b) => score(b) - score(a));
+  const sel = document.getElementById("voiceSel");
+  sel.innerHTML = "";
+  voices.forEach((v, i) => { const o = document.createElement("option"); o.value = i; o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o); });
+  let saved = null; try { saved = localStorage.getItem("vocabVoice"); } catch (e) {}
+  const idx = Math.max(0, voices.findIndex(v => v.name === saved));
+  voice = voices[idx] || null; sel.value = idx;
+  document.getElementById("noVoice").style.display = voices.length ? "none" : "block";
+  const best = voices[0] ? score(voices[0]) : 0;
+  document.getElementById("voiceHint").textContent = best >= 4 ? "" :
+    "더 자연스러운 음성: Mac 시스템 설정 > 손쉬운 사용 > 음성 콘텐츠(말하기) > 시스템 음성 > 음성 관리에서 영어 '프리미엄' 음성(예: Ava, Zoe) 다운로드";
+}
+if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; } else { loadVoices(); }
+document.getElementById("voiceSel").onchange = e => {
+  voice = voices[+e.target.value] || null;
+  try { localStorage.setItem("vocabVoice", voice ? voice.name : ""); } catch (er) {}
+  if (voice) tts("Hello, this is my voice.", 0.95);
+};
+
+function tts(text, rate) {
+  if (!synth || !text) return Promise.resolve();
+  synth.cancel();
+  return new Promise(res => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = (voice && voice.lang) || "en-US";
+    if (voice) u.voice = voice;
+    u.rate = rate || 0.95;
+    u.onend = res; u.onerror = res;
+    synth.speak(u);
+  });
+}
+let currentAudio = null;
+async function sayWord(w, slow, srcEl) {
+  const info = await lookup(w.word);
+  if (info.audio) {
+    try {
+      if (currentAudio) currentAudio.pause();
+      const a = new Audio(info.audio);
+      a.playbackRate = slow ? 0.7 : 1;
+      currentAudio = a;
+      await a.play();
+      if (srcEl) srcEl.textContent = "원어민 녹음";
+      showNet("원어민 녹음: 재생됨");
+      await new Promise(r => { a.onended = r; a.onerror = r; });
+      return;
+    } catch (e) { showNet("원어민 녹음: 파일 재생이 막힘 (" + (e && e.name || "오류") + ") → 합성 음성 사용"); }
+  }
+  if (srcEl) srcEl.textContent = "음성 합성";
+  await tts(w.word, slow ? 0.6 : 0.95);
+}
+
+/* ---------- 3) 카드 만들기 ---------- */
+document.getElementById("title").textContent = DECK.title;
+document.getElementById("subtitle").textContent = DECK.words.length + "개 · 🔊 듣기 · 🐢 천천히 · 📖 사전";
+
+const grid = document.getElementById("grid");
+const answers = {};
+DECK.words.forEach((w, i) => {
+  const c = document.createElement("article");
+  c.className = "card";
+  c.innerHTML = `
+    <div class="row">
+      <div class="word"></div>
+      <button class="say" title="듣기">🔊</button>
+      <button class="say" title="천천히 듣기">🐢</button>
+      <a class="say dict" title="네이버 영어사전에서 원어민 발음 듣기" target="_blank" rel="noopener">📖</a>
+    </div>
+    <div class="row"><span class="ipa"></span><span class="src"></span></div>
+    <div class="meaning"></div>
+    ${w.example ? `<div class="row"><div class="example"></div><button class="say ex" title="예문 듣기">🔊</button></div>` : ""}
+    ${w.lesson ? `<div class="meta"></div>` : ""}
+    <div class="quiz-btns"><button data-r="ok">알아요</button><button data-r="no">몰라요</button></div>`;
+  c.querySelector(".word").textContent = w.word;
+  c.querySelector(".meaning").textContent = w.meaning;
+  c.querySelector(".dict").href = "https://en.dict.naver.com/#/search?query=" + encodeURIComponent(w.word);
+  if (w.example) c.querySelector(".example").textContent = w.example;
+  if (w.lesson) c.querySelector(".meta").textContent = w.lesson;
+  const src = c.querySelector(".src");
+  const btns = c.querySelectorAll("button.say");
+  btns[0].onclick = () => sayWord(w, false, src);
+  btns[1].onclick = () => sayWord(w, true, src);
+  if (w.example) c.querySelector(".ex").onclick = () => tts(w.example, 0.95);
+  lookup(w.word).then(info => { c.querySelector(".ipa").textContent = info.ipa || ""; src.textContent = info.audio ? "원어민 녹음" : ""; });
+  const m = c.querySelector(".meaning");
+  m.onclick = () => m.classList.remove("hidden-text");
+  c.querySelectorAll(".quiz-btns button").forEach(b => b.onclick = () => {
+    answers[i] = b.dataset.r;
+    c.classList.remove("ok", "no"); c.classList.add(b.dataset.r);
+    m.classList.remove("hidden-text");
+    updateResult();
+  });
+  grid.appendChild(c);
+});
+
+function setMode(quiz) {
+  document.getElementById("modeView").classList.toggle("on", !quiz);
+  document.getElementById("modeQuiz").classList.toggle("on", quiz);
+  grid.classList.toggle("quiz", quiz);
+  grid.querySelectorAll(".meaning").forEach(m => m.classList.toggle("hidden-text", quiz));
+  if (!quiz) { grid.querySelectorAll(".card").forEach(c => c.classList.remove("ok", "no")); for (const k in answers) delete answers[k]; }
+  updateResult();
+}
+document.getElementById("modeView").onclick = () => setMode(false);
+document.getElementById("modeQuiz").onclick = () => setMode(true);
+
+document.getElementById("playAll").onclick = async () => {
+  for (const w of DECK.words) { await sayWord(w, false, null); await new Promise(r => setTimeout(r, 600)); }
+};
+
+function updateResult() {
+  const done = Object.keys(answers).length;
+  const box = document.getElementById("result");
+  box.style.display = done ? "block" : "none";
+  if (!done) return;
+  const lines = DECK.words.map((w, i) => answers[i] ? `${w.word}: ${answers[i] === "ok" ? "알아요" : "몰라요"}` : null).filter(Boolean);
+  document.getElementById("resultText").textContent = "단어 복습 결과 (" + done + "/" + DECK.words.length + ")\n" + lines.join("\n");
+}
+if (DECK.mode === "quiz") setMode(true);
+
+document.getElementById("copyResult").onclick = () => {
+  const t = document.getElementById("resultText").textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(t);
+};
+</script>
+</body>
+</html>
